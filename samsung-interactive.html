@@ -1,0 +1,700 @@
+
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>삼성전자 인터랙티브 차트</title>
+
+<script src="https://unpkg.com/lightweight-charts@5.0.0/dist/lightweight-charts.standalone.production.js"></script>
+
+<style>
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    padding: 8px;
+    background: #ffffff;
+    color: #222222;
+    font-family: -apple-system, BlinkMacSystemFont,
+        "Malgun Gothic", Arial, sans-serif;
+}
+
+.header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
+.name {
+    font-size: 19px;
+    font-weight: 700;
+}
+
+.code {
+    color: #999999;
+    font-size: 11px;
+    font-weight: 400;
+    margin-left: 4px;
+}
+
+.price {
+    font-size: 28px;
+    font-weight: 700;
+    margin-top: 5px;
+    font-variant-numeric: tabular-nums;
+}
+
+.change {
+    font-size: 13px;
+    margin-top: 3px;
+}
+
+.toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid #eeeeee;
+}
+
+.buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+button, .link {
+    padding: 6px 10px;
+    border: 1px solid #dddddd;
+    border-radius: 5px;
+    background: #ffffff;
+    color: #555555;
+    cursor: pointer;
+    font-size: 12px;
+    text-decoration: none;
+}
+
+button.active {
+    background: #333333;
+    color: #ffffff;
+    border-color: #333333;
+}
+
+button:hover:not(.active),
+.link:hover {
+    background: #f5f5f5;
+}
+
+.indicators {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 8px 2px;
+    font-size: 11px;
+}
+
+.indicators label {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    cursor: pointer;
+}
+
+.indicators input {
+    margin: 0;
+    cursor: pointer;
+}
+
+#ohlc {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-height: 33px;
+    padding: 4px 2px;
+    font-size: 11px;
+    color: #555555;
+    font-variant-numeric: tabular-nums;
+}
+
+#chart {
+    width: 100%;
+    height: clamp(300px, 60vh, 560px);
+}
+
+.footer {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 5px;
+    padding-top: 8px;
+    color: #999999;
+    font-size: 10px;
+}
+
+.footer a {
+    color: #777777;
+    text-decoration: none;
+}
+
+#status {
+    padding: 5px 0;
+    color: #888888;
+    font-size: 11px;
+}
+
+#status:empty {
+    display: none;
+}
+
+@media (max-width: 450px) {
+    body {
+        padding: 4px;
+    }
+
+    .price {
+        font-size: 23px;
+    }
+
+    button, .link {
+        font-size: 11px;
+        padding: 5px 8px;
+    }
+
+    .indicators {
+        gap: 6px;
+    }
+}
+</style>
+</head>
+
+<body>
+
+<div class="header">
+    <div>
+        <div class="name">
+            삼성전자
+            <span class="code">KRX · 005930</span>
+        </div>
+
+        <div class="price" id="price">---</div>
+        <div class="change" id="change"></div>
+    </div>
+
+    <a class="link"
+       href="https://sto882.github.io/notion-widgets/samsung-interactive.html"
+       target="_blank"
+       rel="noopener noreferrer">
+        새 창에서 열기 ↗
+    </a>
+</div>
+
+<div class="toolbar">
+    <div class="buttons">
+        <button class="active" data-period="day">일봉</button>
+        <button data-period="week">주봉</button>
+        <button data-period="month">월봉</button>
+    </div>
+
+    <div class="buttons">
+        <button data-range="20">1개월</button>
+        <button data-range="60">3개월</button>
+        <button data-range="120">6개월</button>
+        <button data-range="250">1년</button>
+        <button id="fit">전체</button>
+    </div>
+
+    <div class="buttons">
+        <button id="refresh">↻ 갱신</button>
+    </div>
+</div>
+
+<div class="indicators">
+    <span>이동평균</span>
+
+    <label style="color:#e6a700">
+        <input type="checkbox" data-ma="5" checked> 5
+    </label>
+
+    <label style="color:#d946a8">
+        <input type="checkbox" data-ma="20" checked> 20
+    </label>
+
+    <label style="color:#16a34a">
+        <input type="checkbox" data-ma="60" checked> 60
+    </label>
+
+    <label style="color:#7655bb">
+        <input type="checkbox" data-ma="120" checked> 120
+    </label>
+
+    <label>
+        <input type="checkbox" id="volume-toggle" checked>
+        거래량
+    </label>
+</div>
+
+<div id="ohlc"></div>
+<div id="status">주가 데이터 불러오는 중...</div>
+<div id="chart"></div>
+
+<div class="footer">
+    <span>
+        데이터: 네이버 증권 · 지연 시간 미확인
+    </span>
+    <span id="updated"></span>
+    <a href="https://www.tradingview.com/"
+       target="_blank"
+       rel="noopener noreferrer">
+        Chart by TradingView
+    </a>
+</div>
+
+<script>
+const API = "https://stock-api.sto882.workers.dev/";
+const SYMBOL = "005930";
+
+const UP = "#dc2626";
+const DOWN = "#2563eb";
+
+const fmt = n =>
+    Number(n).toLocaleString("ko-KR");
+
+let period = "day";
+let stockData = [];
+let requestId = 0;
+let activeRange = 120;
+
+const status = document.getElementById("status");
+
+if (!window.LightweightCharts) {
+    status.textContent = "차트 라이브러리 로딩 실패";
+    throw new Error("Chart library unavailable");
+}
+
+const LC = LightweightCharts;
+
+const chart = LC.createChart(
+    document.getElementById("chart"),
+    {
+        autoSize: true,
+
+        layout: {
+            background: {
+                type: "solid",
+                color: "#ffffff"
+            },
+            textColor: "#555555",
+            fontSize: 11,
+            attributionLogo: true
+        },
+
+        grid: {
+            vertLines: { color: "#f0f0f0" },
+            horzLines: { color: "#f0f0f0" }
+        },
+
+        crosshair: {
+            mode: LC.CrosshairMode.Normal
+        },
+
+        rightPriceScale: {
+            borderColor: "#dddddd",
+            scaleMargins: {
+                top: 0.08,
+                bottom: 0.25
+            }
+        },
+
+        timeScale: {
+            borderColor: "#dddddd",
+            rightOffset: 5,
+            barSpacing: 8,
+            minBarSpacing: 2,
+            timeVisible: false
+        },
+
+        localization: {
+            locale: "ko-KR",
+            priceFormatter: price => fmt(Math.round(price))
+        },
+
+        handleScroll: true,
+        handleScale: true
+    }
+);
+
+const candleSeries = chart.addSeries(
+    LC.CandlestickSeries,
+    {
+        upColor: UP,
+        downColor: DOWN,
+        borderVisible: false,
+        wickUpColor: UP,
+        wickDownColor: DOWN,
+
+        priceFormat: {
+            type: "price",
+            precision: 0,
+            minMove: 1
+        }
+    }
+);
+
+const volumeSeries = chart.addSeries(
+    LC.HistogramSeries,
+    {
+        priceFormat: {
+            type: "volume"
+        },
+        priceScaleId: "",
+        lastValueVisible: false,
+        priceLineVisible: false
+    }
+);
+
+volumeSeries.priceScale().applyOptions({
+    scaleMargins: {
+        top: 0.80,
+        bottom: 0
+    }
+});
+
+const maColors = {
+    5: "#e6a700",
+    20: "#d946a8",
+    60: "#16a34a",
+    120: "#7655bb"
+};
+
+const maSeries = {};
+
+[5, 20, 60, 120].forEach(n => {
+    maSeries[n] = chart.addSeries(
+        LC.LineSeries,
+        {
+            color: maColors[n],
+            lineWidth: 1,
+            priceLineVisible: false,
+            lastValueVisible: false,
+            crosshairMarkerVisible: false
+        }
+    );
+});
+
+function calculateMA(data, length) {
+    let result = [];
+    let sum = 0;
+
+    for (let i = 0; i < data.length; i++) {
+
+        sum += data[i].close;
+
+        if (i >= length) {
+            sum -= data[i - length].close;
+        }
+
+        if (i >= length - 1) {
+            result.push({
+                time: data[i].time,
+                value: sum / length
+            });
+        }
+    }
+
+    return result;
+}
+
+function showOHLC(d) {
+    if (!d) return;
+
+    document.getElementById("ohlc").innerHTML = `
+        <strong>${d.time}</strong>
+        <span>시 ${fmt(d.open)}</span>
+        <span>고 ${fmt(d.high)}</span>
+        <span>저 ${fmt(d.low)}</span>
+        <span>종 ${fmt(d.close)}</span>
+        <span>거래량 ${fmt(d.volume)}</span>
+    `;
+}
+
+function updatePrice(data) {
+    const last = data[data.length - 1];
+    const prev = data[data.length - 2];
+
+    const price = document.getElementById("price");
+    const change = document.getElementById("change");
+
+    price.textContent = fmt(last.close) + "원";
+
+    if (prev) {
+        const diff = last.close - prev.close;
+        const pct = diff / prev.close * 100;
+
+        const color =
+            diff > 0 ? UP :
+            diff < 0 ? DOWN : "#555555";
+
+        const sign = diff > 0 ? "+" : "";
+        const arrow =
+            diff > 0 ? "▲" :
+            diff < 0 ? "▼" : "―";
+
+        price.style.color = color;
+        change.style.color = color;
+
+        const label =
+            period === "day" ? "전일 대비" :
+            period === "week" ? "전주 대비" :
+            "전월 대비";
+
+        change.textContent =
+            arrow + " " +
+            sign + fmt(diff) +
+            " (" + sign + pct.toFixed(2) + "%)" +
+            " · " + label;
+    } else {
+        change.textContent = "";
+    }
+
+    showOHLC(last);
+}
+
+function setRange(days) {
+    if (!stockData.length) return;
+
+    let bars = days;
+
+    if (period === "week") {
+        bars = Math.ceil(days / 5);
+    }
+
+    if (period === "month") {
+        bars = Math.ceil(days / 21);
+    }
+
+    const last = stockData.length - 1;
+
+    chart.timeScale().setVisibleLogicalRange({
+        from: Math.max(0, last - bars + 1),
+        to: last + 5
+    });
+}
+
+async function loadData(resetView = false) {
+    const currentId = ++requestId;
+    const requestedPeriod = period;
+
+    status.textContent = "데이터 갱신 중...";
+
+    const oldRange =
+        chart.timeScale().getVisibleLogicalRange();
+
+    try {
+        const response = await fetch(
+            API +
+            "?symbol=" + SYMBOL +
+            "&period=" + requestedPeriod +
+            "&count=1000",
+            { cache: "no-store" }
+        );
+
+        if (!response.ok) {
+            throw new Error("HTTP " + response.status);
+        }
+
+        const result = await response.json();
+
+        if (currentId !== requestId) return;
+
+        if (result.error || !Array.isArray(result.data)) {
+            throw new Error(
+                result.error || "데이터 형식 오류"
+            );
+        }
+
+        const validData = result.data.filter(d =>
+            /^\d{4}-\d{2}-\d{2}$/.test(d.time) &&
+            [d.open, d.high, d.low, d.close, d.volume]
+                .every(Number.isFinite) &&
+            d.low > 0 &&
+            d.high >= Math.max(d.open, d.close) &&
+            d.low <= Math.min(d.open, d.close)
+        );
+
+        const uniqueData = [
+            ...new Map(
+                validData.map(d => [d.time, d])
+            ).values()
+        ].sort((a, b) =>
+            a.time.localeCompare(b.time)
+        );
+
+        if (!uniqueData.length) {
+            throw new Error("유효한 주가 데이터 없음");
+        }
+
+        stockData = uniqueData;
+
+        candleSeries.setData(
+            stockData.map(d => ({
+                time: d.time,
+                open: d.open,
+                high: d.high,
+                low: d.low,
+                close: d.close
+            }))
+        );
+
+        volumeSeries.setData(
+            stockData.map(d => ({
+                time: d.time,
+                value: d.volume,
+                color: d.close >= d.open
+                    ? "rgba(220,38,38,0.38)"
+                    : "rgba(37,99,235,0.38)"
+            }))
+        );
+
+        [5, 20, 60, 120].forEach(n => {
+            maSeries[n].setData(
+                calculateMA(stockData, n)
+            );
+        });
+
+        updatePrice(stockData);
+
+        if (resetView || !oldRange) {
+            if (activeRange === null) {
+                chart.timeScale().fitContent();
+            } else {
+                setRange(activeRange);
+            }
+        } else {
+            chart.timeScale()
+                .setVisibleLogicalRange(oldRange);
+        }
+
+        const last = stockData[stockData.length - 1];
+        const fetched = new Date(
+            result.fetchedAt || Date.now()
+        );
+
+        document.getElementById("updated").textContent =
+            "최근 봉: " + last.time +
+            " · 수신: " +
+            fetched.toLocaleTimeString("ko-KR", {
+                timeZone: "Asia/Seoul",
+                hour12: false
+            }) + " KST";
+
+        status.textContent = "";
+
+    } catch (error) {
+        if (currentId !== requestId) return;
+
+        status.textContent =
+            "갱신 실패: " + error.message +
+            " · 갱신 버튼을 눌러 재시도하세요.";
+    }
+}
+
+chart.subscribeCrosshairMove(param => {
+    if (!stockData.length) return;
+
+    if (!param.time) {
+        showOHLC(stockData[stockData.length - 1]);
+        return;
+    }
+
+    const candle = param.seriesData.get(candleSeries);
+    const volume = param.seriesData.get(volumeSeries);
+
+    if (candle) {
+        showOHLC({
+            time: param.time,
+            open: candle.open,
+            high: candle.high,
+            low: candle.low,
+            close: candle.close,
+            volume: volume ? volume.value : 0
+        });
+    }
+});
+
+document.querySelectorAll("[data-period]")
+    .forEach(button => {
+        button.addEventListener("click", () => {
+
+            period = button.dataset.period;
+
+            document.querySelectorAll("[data-period]")
+                .forEach(b => b.classList.remove("active"));
+
+            button.classList.add("active");
+
+            loadData(true);
+        });
+    });
+
+document.querySelectorAll("[data-range]")
+    .forEach(button => {
+        button.addEventListener("click", () => {
+            activeRange = Number(button.dataset.range);
+            setRange(activeRange);
+        });
+    });
+
+document.querySelectorAll("[data-ma]")
+    .forEach(input => {
+        input.addEventListener("change", () => {
+            maSeries[input.dataset.ma].applyOptions({
+                visible: input.checked
+            });
+        });
+    });
+
+document.getElementById("volume-toggle")
+    .addEventListener("change", event => {
+        volumeSeries.applyOptions({
+            visible: event.target.checked
+        });
+    });
+
+document.getElementById("fit")
+    .addEventListener("click", () => {
+        activeRange = null;
+        chart.timeScale().fitContent();
+    });
+
+document.getElementById("refresh")
+    .addEventListener("click", () => {
+        loadData(false);
+    });
+
+loadData(true);
+
+setInterval(() => {
+    if (!document.hidden) {
+        loadData(false);
+    }
+}, 60000);
+
+document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) {
+        loadData(false);
+    }
+});
+</script>
+
+</body>
+</html>
