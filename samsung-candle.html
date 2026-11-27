@@ -1,0 +1,276 @@
+
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>삼성전자 캔들차트</title>
+
+<style>
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    padding: 8px;
+    background: #ffffff;
+    color: #222222;
+    font-family: -apple-system, BlinkMacSystemFont,
+        "Malgun Gothic", Arial, sans-serif;
+}
+
+.header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 10px;
+}
+
+.stock-name {
+    font-size: 19px;
+    font-weight: 700;
+}
+
+.stock-code {
+    font-size: 12px;
+    font-weight: 400;
+    color: #999999;
+    margin-left: 5px;
+}
+
+.toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-bottom: 9px;
+    border-bottom: 1px solid #eeeeee;
+}
+
+.buttons {
+    display: flex;
+    gap: 4px;
+}
+
+button, .link-button {
+    border: 1px solid #dddddd;
+    border-radius: 5px;
+    background: #ffffff;
+    color: #555555;
+    padding: 6px 12px;
+    font-size: 12px;
+    cursor: pointer;
+    text-decoration: none;
+}
+
+button.active {
+    background: #333333;
+    color: #ffffff;
+    border-color: #333333;
+}
+
+button:hover:not(.active),
+.link-button:hover {
+    background: #f3f3f3;
+}
+
+.chart-container {
+    width: 100%;
+    min-height: 120px;
+    padding-top: 10px;
+}
+
+#chart {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+
+.footer {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 5px;
+    padding-top: 8px;
+    font-size: 10px;
+    color: #999999;
+}
+
+#status {
+    text-align: center;
+    font-size: 12px;
+    color: #888888;
+    padding: 5px;
+}
+
+#status:empty {
+    display: none;
+}
+
+@media (max-width: 450px) {
+    body {
+        padding: 4px;
+    }
+
+    .stock-name {
+        font-size: 16px;
+    }
+
+    button, .link-button {
+        padding: 5px 8px;
+        font-size: 11px;
+    }
+}
+</style>
+</head>
+
+<body>
+
+<div class="header">
+    <div class="stock-name">
+        삼성전자
+        <span class="stock-code">005930</span>
+    </div>
+
+    <a class="link-button"
+       href="https://sto882.github.io/notion-widgets/samsung-candle.html"
+       target="_blank"
+       rel="noopener noreferrer">
+        새 창에서 열기 ↗
+    </a>
+</div>
+
+<div class="toolbar">
+
+    <div class="buttons">
+        <button class="active" data-period="day">
+            일봉
+        </button>
+
+        <button data-period="week">
+            주봉
+        </button>
+
+        <button data-period="month">
+            월봉
+        </button>
+    </div>
+
+    <div class="buttons">
+        <button id="refresh">↻ 새로고침</button>
+
+        <a class="link-button"
+           href="https://finance.naver.com/item/main.naver?code=005930"
+           target="_blank"
+           rel="noopener noreferrer">
+            종목정보 ↗
+        </a>
+    </div>
+
+</div>
+
+<div class="chart-container">
+    <img id="chart" alt="삼성전자 캔들차트">
+    <div id="status">차트 불러오는 중...</div>
+</div>
+
+<div class="footer">
+    <span>출처: 네이버 증권 · 시세 지연 가능</span>
+    <span id="update-time"></span>
+</div>
+
+<script>
+const stockCode = "005930";
+const refreshInterval = 60000;
+
+let period = "day";
+let requestNumber = 0;
+
+const chart = document.getElementById("chart");
+const status = document.getElementById("status");
+const updateTime = document.getElementById("update-time");
+
+function loadChart() {
+    const currentRequest = ++requestNumber;
+    const timestamp = Date.now();
+
+    const url =
+        "https://ssl.pstatic.net/imgfinance/chart/item/candle/"
+        + period + "/"
+        + stockCode + ".png"
+        + "?sidcode=" + timestamp;
+
+    const newImage = new Image();
+
+    newImage.onload = function () {
+
+        if (currentRequest !== requestNumber) return;
+
+        chart.src = newImage.src;
+        chart.style.display = "block";
+        status.textContent = "";
+
+        updateTime.textContent =
+            "이미지 갱신: " +
+            new Date().toLocaleTimeString("ko-KR", {
+                timeZone: "Asia/Seoul",
+                hour12: false
+            });
+    };
+
+    newImage.onerror = function () {
+
+        if (currentRequest !== requestNumber) return;
+
+        status.textContent =
+            "차트 갱신 실패 · 새로고침을 눌러주세요.";
+
+        updateTime.textContent = "갱신 실패";
+    };
+
+    newImage.src = url;
+}
+
+document.querySelectorAll("[data-period]")
+    .forEach(button => {
+
+        button.addEventListener("click", () => {
+
+            period = button.dataset.period;
+
+            document.querySelectorAll("[data-period]")
+                .forEach(b => b.classList.remove("active"));
+
+            button.classList.add("active");
+
+            chart.style.display = "none";
+            status.textContent = "차트 불러오는 중...";
+
+            loadChart();
+        });
+    });
+
+document.getElementById("refresh")
+    .addEventListener("click", loadChart);
+
+loadChart();
+
+setInterval(() => {
+    if (!document.hidden) {
+        loadChart();
+    }
+}, refreshInterval);
+
+document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) {
+        loadChart();
+    }
+});
+</script>
+
+</body>
+</html>
