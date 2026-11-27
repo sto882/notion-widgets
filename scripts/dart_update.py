@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import signal
 import subprocess
 import time
 import urllib.error
@@ -161,6 +162,10 @@ KEEP_FIELDS = [
 ]
 
 
+# OpenDART's own company profile example and the repository's dart-test use this ID.
+# Other companies are matched automatically against the corporation code archive.
+KNOWN_CODES = {"005930": {"corp_code": "00126380", "corp_name": "삼성전자"}}
+
 KST = dt.timezone(dt.timedelta(hours=9))
 REPORTS = {
     ("분기보고서", "03"): ("Q1", "11013"),
@@ -188,6 +193,10 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def request_timed_out(signum, frame):
+    raise TimeoutError("OpenDART request exceeded its total time budget")
+
+
 class Dart:
     def __init__(self, key, deadline):
         self.key = key
@@ -204,14 +213,26 @@ class Dart:
         )
         context = " ".join(f"{key}={value}" for key, value in params.items()
                            if key in {"corp_code", "bsns_year", "reprt_code", "fs_div", "page_no"})
-        for attempt in range(1, 4):
-            if time.monotonic() >= self.deadline:
+        archive = endpoint == "corpCode.xml"
+        attempts = 2 if archive else 3
+        for attempt in range(1, attempts + 1):
+            remaining = self.deadline - time.monotonic()
+            if remaining <= 0:
                 raise StopRun("Time budget reached. Re-run to resume.")
             self.calls += 1
             print(f"GET {endpoint} {context} (attempt {attempt})")
+            limit = min(180 if archive else 20, remaining)
+            # GitHub's Linux runner supports a wall-clock deadline across headers and body.
+            if hasattr(signal, "ITIMER_REAL"):
+                signal.signal(signal.SIGALRM, request_timed_out)
+                signal.setitimer(signal.ITIMER_REAL, limit)
             try:
-                with self.opener.open(request, timeout=10) as response:
-                    body = response.read()
+                with self.opener.open(request, timeout=min(10, limit)) as response:
+                    if archive:
+                        print("Corporation code response headers received; reading ZIP")
+                    body = response.read(20_000_001)
+                    if len(body) > 20_000_000:
+                        raise CollectionError(f"{endpoint}: response exceeds size limit")
                 self.failures = 0
                 time.sleep(0.20)
                 return body
@@ -224,8 +245,11 @@ class Dart:
                     raise CollectionError(f"{endpoint}: {reason}") from None
             except (OSError, http.client.HTTPException) as exc:
                 reason = type(exc).__name__
+            finally:
+                if hasattr(signal, "ITIMER_REAL"):
+                    signal.setitimer(signal.ITIMER_REAL, 0)
             print(f"{endpoint}: {reason}")
-            if attempt < 3:
+            if attempt < attempts:
                 time.sleep(2 ** (attempt - 1))
         self.failures += 1
         if self.failures >= 3:
@@ -407,6 +431,8 @@ def collect_company(api, db, symbol, first_year, today, full_refresh):
         info = api.json("company.json", corp_code=corp_code)
         if info["status"] != "000":
             raise CollectionError("Company profile unavailable")
+        if info.get("stock_code") != symbol:
+            raise CollectionError("Company profile stock code does not match the target")
         company = {key: info.get(key) for key in COMPANY_FIELDS}
     if company.get("acc_mt") != "12":
         raise CollectionError("Only December fiscal year ends are supported")
@@ -477,8 +503,17 @@ def main():
     errors = 0
     try:
         db = Database(args.output, args.publish)
-        db.mapping = corp_mapping(api, db.mapping, targets)
-        for symbol in targets:
+        db.mapping.update({symbol: KNOWN_CODES[symbol] for symbol in targets
+                           if symbol in KNOWN_CODES and symbol not in db.mapping})
+        # Finish companies with known IDs before any bulk archive download.
+        ordered_targets = sorted(targets, key=lambda symbol: symbol not in db.mapping)
+        missing = [symbol for symbol in ordered_targets if symbol not in db.mapping]
+        for symbol in ordered_targets:
+            if time.monotonic() >= api.deadline:
+                raise StopRun("Time budget reached. Re-run to resume.")
+            if symbol in missing:
+                db.mapping = corp_mapping(api, db.mapping, missing)
+                missing = []
             print(f"Collecting {symbol} {STOCKS[symbol]}")
             try:
                 if symbol not in db.mapping:
