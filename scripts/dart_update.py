@@ -166,6 +166,10 @@ KEEP_FIELDS = [
 # Other companies are matched automatically against the corporation code archive.
 KNOWN_CODES = {"005930": {"corp_code": "00126380", "corp_name": "삼성전자"}}
 
+# SK hynix 2017 Q1: the amendment changes only directors' and auditors' remuneration.
+# https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20170814002171
+REVIEWED_NONFINANCIAL_AMENDMENTS = {"20170814002171": "20170515003473"}
+
 KST = dt.timezone(dt.timedelta(hours=9))
 REPORTS = {
     ("분기보고서", "03"): ("Q1", "11013"),
@@ -406,7 +410,11 @@ def get_financial(api, corp_code, filing, previous):
         if receipt < filing["filing_id"] and (
             filing["filing_name"].startswith("[기재정정]") or previous.get("filing_id")
         ):
-            raise CollectionError("Financial API has not caught up with the filing")
+            if REVIEWED_NONFINANCIAL_AMENDMENTS.get(filing["filing_id"]) != receipt:
+                raise CollectionError(
+                    f"Financial receipt {receipt} precedes filing {filing['filing_id']}"
+                )
+            print(f"Verified non-financial amendment {filing['filing_id']}; using financial receipt {receipt}")
         records = [
             {key: row[key] for key in KEEP_FIELDS if row.get(key) not in (None, "")}
             for row in rows if important_account(row)
