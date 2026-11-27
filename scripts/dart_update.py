@@ -214,14 +214,14 @@ class Dart:
         context = " ".join(f"{key}={value}" for key, value in params.items()
                            if key in {"corp_code", "bsns_year", "reprt_code", "fs_div", "page_no"})
         archive = endpoint == "corpCode.xml"
-        attempts = 2 if archive else 3
+        attempts = 1 if archive else 3
         for attempt in range(1, attempts + 1):
             remaining = self.deadline - time.monotonic()
             if remaining <= 0:
                 raise StopRun("Time budget reached. Re-run to resume.")
             self.calls += 1
             print(f"GET {endpoint} {context} (attempt {attempt})")
-            limit = min(180 if archive else 20, remaining)
+            limit = min(60 if archive else 20, remaining)
             # GitHub's Linux runner supports a wall-clock deadline across headers and body.
             if hasattr(signal, "ITIMER_REAL"):
                 signal.signal(signal.SIGALRM, request_timed_out)
@@ -291,16 +291,46 @@ def save_json(path, value):
     temporary.replace(path)
 
 
-def corp_mapping(api, mapping, targets):
+def recent_filing_codes(api, mapping, targets, today):
+    # Search around the latest regular filing deadline for December year-end issuers.
+    deadlines = [dt.date(year, month, day)
+                 for year in (today.year - 1, today.year)
+                 for month, day in ((3, 31), (5, 15), (8, 14), (11, 14))]
+    deadline = max(day for day in deadlines if day <= today)
+    start = deadline - dt.timedelta(days=10)
+    end = min(today, deadline + dt.timedelta(days=4))
+    for page in range(1, 21):
+        result = api.json("list.json", bgn_de=start.strftime("%Y%m%d"),
+                          end_de=end.strftime("%Y%m%d"), pblntf_ty="A",
+                          last_reprt_at="Y", sort="date", sort_mth="desc",
+                          page_no=page, page_count=100)
+        if result["status"] == "013":
+            break
+        for row in result["list"]:
+            symbol = (row.get("stock_code") or "").strip()
+            corp_code = (row.get("corp_code") or "").strip()
+            if symbol in STOCKS and re.fullmatch(r"\d{8}", corp_code):
+                if symbol not in mapping:
+                    print(f"Matched {symbol} using the OpenDART disclosure list")
+                mapping.setdefault(symbol, {"corp_code": corp_code, "corp_name": row.get("corp_name")})
+        if set(targets) <= mapping.keys() or page >= result["total_page"]:
+            break
+
+
+def corp_mapping(api, mapping, targets, today):
     missing = set(targets) - mapping.keys()
     if not missing:
         return mapping
-    raw = api.request("corpCode.xml")
     try:
+        raw = api.request("corpCode.xml")
         with zipfile.ZipFile(io.BytesIO(raw)) as archive:
             xml = ET.fromstring(archive.read("CORPCODE.xml"))
-    except (zipfile.BadZipFile, KeyError, ET.ParseError):
-        raise StopRun("Invalid corporation code archive") from None
+    except StopRun:
+        raise
+    except (CollectionError, zipfile.BadZipFile, KeyError, ET.ParseError):
+        print("Corporation code archive unavailable; scanning recent periodic disclosures")
+        recent_filing_codes(api, mapping, missing, today)
+        return mapping
     # Cache codes for the watchlist so adding an existing target needs no extra download.
     for item in xml.findall("list"):
         symbol = (item.findtext("stock_code") or "").strip()
@@ -512,7 +542,7 @@ def main():
             if time.monotonic() >= api.deadline:
                 raise StopRun("Time budget reached. Re-run to resume.")
             if symbol in missing:
-                db.mapping = corp_mapping(api, db.mapping, missing)
+                db.mapping = corp_mapping(api, db.mapping, missing, today)
                 missing = []
             print(f"Collecting {symbol} {STOCKS[symbol]}")
             try:
