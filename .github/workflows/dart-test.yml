@@ -1,0 +1,158 @@
+
+name: OpenDART API Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dart-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Test OpenDART connection
+        env:
+          DART_API_KEY: ${{ secrets.DART_API_KEY }}
+
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          import json
+          import sys
+          import urllib.request
+          import urllib.parse
+          import urllib.error
+
+          key = os.environ.get("DART_API_KEY", "").strip()
+
+          if not re.fullmatch(r"[a-fA-F0-9]{40}", key):
+              print("ERROR: API key missing or invalid")
+              sys.exit(1)
+
+          print("API key configuration: OK")
+
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code,
+                                   msg, headers, newurl):
+                  return None
+
+          opener = urllib.request.build_opener(NoRedirect())
+
+          def test(name, endpoint, params):
+
+              print("\n" + "=" * 50)
+              print(name)
+              print("=" * 50)
+
+              params["crtfc_key"] = key
+
+              url = (
+                  "https://opendart.fss.or.kr/api/"
+                  + endpoint
+                  + "?"
+                  + urllib.parse.urlencode(params)
+              )
+
+              request = urllib.request.Request(
+                  url,
+                  headers={
+                      "Accept": "application/json",
+                      "User-Agent": "Personal-DART-Test/1.0"
+                  }
+              )
+
+              try:
+                  with opener.open(request, timeout=30) as response:
+                      print("HTTP status:", response.status)
+
+                      print(
+                          "Content-Type:",
+                          response.headers.get("Content-Type")
+                      )
+
+                      raw = response.read()
+
+                  data = json.loads(raw.decode("utf-8-sig"))
+
+                  status = data.get("status", "")
+                  print("DART status:", status)
+
+                  if status != "000":
+                      print("RESULT: DART API ERROR")
+                      return False
+
+                  if "corp_name" in data:
+                      print("Company:", data["corp_name"])
+
+                  if "stock_code" in data:
+                      print("Stock code:", data["stock_code"])
+
+                  if "list" in data:
+                      print("Financial records:", len(data["list"]))
+
+                  print("RESULT: SUCCESS")
+                  return True
+
+              except urllib.error.HTTPError as error:
+                  print("HTTP error:", error.code)
+
+                  location = error.headers.get("Location")
+
+                  if location:
+                      destination = urllib.parse.urlsplit(
+                          urllib.parse.urljoin(url, location)
+                      )
+
+                      print(
+                          "Redirect host:",
+                          destination.hostname
+                      )
+
+                      print(
+                          "Redirect path:",
+                          destination.path.replace(
+                              key, "[REDACTED]"
+                          )
+                      )
+
+                  print("RESULT: FAILED")
+                  return False
+
+              except Exception as error:
+                  print("Error type:", type(error).__name__)
+                  print("RESULT: FAILED")
+                  return False
+
+          company = test(
+              "TEST 1: Samsung Electronics company information",
+              "company.json",
+              {
+                  "corp_code": "00126380"
+              }
+          )
+
+          financial = test(
+              "TEST 2: Samsung Electronics financial statements",
+              "fnlttSinglAcntAll.json",
+              {
+                  "corp_code": "00126380",
+                  "bsns_year": "2025",
+                  "reprt_code": "11011",
+                  "fs_div": "CFS"
+              }
+          )
+
+          print("\n" + "=" * 50)
+          print("FINAL RESULT")
+          print("=" * 50)
+          print("Company:", "PASS" if company else "FAIL")
+          print("Financial:", "PASS" if financial else "FAIL")
+
+          if not (company and financial):
+              sys.exit(1)
+
+          PY
