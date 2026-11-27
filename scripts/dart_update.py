@@ -425,6 +425,39 @@ def get_financial(api, corp_code, filing, previous):
     raise CollectionError("Financial statements unavailable")
 
 
+def save_samsung_annual_summary(output, company):
+    if company["symbol"] != "005930":
+        return
+    rows = []
+    for year in range(2021, 2026):
+        report = company["financial"].get(f"{year}-FY", {})
+        if report.get("fs_div") != "CFS":
+            return
+        amounts = {}
+        for statement in ("IS", "CIS"):
+            for record in report["records"]:
+                if record.get("sj_div") != statement:
+                    continue
+                account = re.sub(r"^(?:ifrs-full_|ifrs_|dart_)", "", record.get("account_id") or "")
+                amount = record.get("thstrm_amount", "")
+                if (account in {"Revenue", "OperatingIncomeLoss", "GrossProfit"}
+                        and record.get("currency") == "KRW" and re.fullmatch(r"-?\d+", amount)):
+                    amounts.setdefault(account, int(amount))
+        if len(amounts) != 3:
+            return
+        rows.append({
+            "year": year,
+            "revenue": amounts["Revenue"],
+            "operatingProfit": amounts["OperatingIncomeLoss"],
+            "grossProfit": amounts["GrossProfit"],
+            "filingDate": report["filing_date"],
+            "filingId": report["filing_id"],
+        })
+    save_json(output / "summary" / "005930-annual.json", {
+        "symbol": "005930", "source": "OpenDART", "currency": "KRW", "basis": "CFS", "rows": rows,
+    })
+
+
 class Database:
     def __init__(self, output, publish):
         self.output = output
@@ -447,6 +480,7 @@ class Database:
         self.index["companies"] = [entries[symbol] for symbol in sorted(entries)]
         self.index["aliases"] = {**self.index.get("aliases", {}), **ALIASES}
         save_json(path, saved)
+        save_samsung_annual_summary(self.output, saved)
         save_json(self.output / "corp-mapping.json", self.mapping)
         save_json(self.output / "index.json", self.index)
         if self.publish:

@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>삼성전자 연간 실적 · 2021–2025</title>
+  <style>
+    :root { color-scheme: light; font-family: system-ui, "Malgun Gothic", sans-serif; color: #18232e; background: #fff; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { max-width: 760px; padding: clamp(14px, 4vw, 32px); margin: auto; }
+    header { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; margin-bottom: 17px; }
+    h1 { font-size: clamp(19px, 4.4vw, 26px); margin: 0 0 5px; letter-spacing: -.04em; }
+    p { margin: 0; }
+    .basis, footer { color: #4b5b68; font-size: 12px; }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    button, .open { font: inherit; font-size: 12px; padding: 6px 9px; border: 1px solid #cbd7dd; border-radius: 6px; background: #fff; color: #233e4b; line-height: 1.3; text-decoration: none; }
+    button { cursor: pointer; }
+    button:disabled { cursor: wait; opacity: .65; }
+    button:hover, .open:hover { background: #eef6f7; }
+    a:focus-visible, button:focus-visible, .scroll:focus-visible { outline: 2px solid #007888; outline-offset: 2px; }
+    .scroll { overflow-x: auto; }
+    table { border-collapse: collapse; width: 100%; min-width: 290px; font-size: clamp(11px, 2.6vw, 14px); font-variant-numeric: tabular-nums; }
+    th, td { padding: 10px clamp(2px, 1.5vw, 14px); text-align: right; border-bottom: 1px solid #e1e8eb; }
+    thead th { background: #edf5f6; color: #254b55; font-weight: 650; line-height: 1.35; white-space: nowrap; }
+    th:first-child { text-align: left; }
+    thead small { display: block; font-size: .83em; font-weight: 500; }
+    tbody th a { color: #136574; text-underline-offset: 3px; }
+    tbody tr:hover { background: #f5f9fa; }
+    tbody tr:last-child { background: #f1f7f7; font-weight: 650; }
+    footer { display: flex; flex-wrap: wrap; gap: 5px 16px; margin-top: 11px; line-height: 1.6; }
+    footer a { color: #136574; text-underline-offset: 3px; }
+    #status[data-error] { color: #a22925; }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>삼성전자 연간 실적</h1>
+      <p class="basis">005930 · 2021–2025년 · 연결재무제표</p>
+    </div>
+    <div class="controls">
+      <button id="refresh" type="button">↻ 갱신</button>
+      <a class="open" href="https://sto882.github.io/notion-widgets/samsung-annual.html" target="_blank" rel="noopener">새 창에서 열기 ↗</a>
+    </div>
+  </header>
+  <div class="scroll" role="region" aria-label="연간 실적 비교표" tabindex="0">
+    <table aria-label="삼성전자 연간 재무 실적">
+      <thead><tr>
+        <th scope="col">연도</th>
+        <th scope="col">매출액<small>조원</small></th>
+        <th scope="col">영업이익<small>조원</small></th>
+        <th scope="col">영업이익률<small>%</small></th>
+        <th scope="col">매출총이익률<small>%</small></th>
+      </tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+  <footer>
+    <a id="source" target="_blank" rel="noopener" href="https://opendart.fss.or.kr/">출처 · 금융감독원 OpenDART</a>
+    <span id="status" role="status" aria-live="polite">데이터를 불러오는 중…</span>
+  </footer>
+  <noscript>실적표를 보려면 JavaScript를 켜 주세요.</noscript>
+</main>
+<script>
+  const dataUrl = "https://raw.githubusercontent.com/sto882/notion-widgets/main/data/dart/summary/005930-annual.json";
+  const tbody = document.getElementById("rows");
+  const refresh = document.getElementById("refresh");
+  const status = document.getElementById("status");
+  const decimals = new Intl.NumberFormat("ko-KR", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  const clock = new Intl.DateTimeFormat("ko-KR", {
+    timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit"
+  });
+
+  function render(data) {
+    if (data.symbol !== "005930" || data.basis !== "CFS" || data.currency !== "KRW" ||
+        !Array.isArray(data.rows) || data.rows.length !== 5 ||
+        data.rows.some((row, index) => row.year !== 2021 + index ||
+          ![row.revenue, row.operatingProfit, row.grossProfit].every(Number.isSafeInteger) ||
+          row.revenue <= 0 || !/^\d{14}$/.test(row.filingId) || !/^\d{8}$/.test(row.filingDate))) {
+      throw new Error("Invalid annual data");
+    }
+    const rows = data.rows.map((row) => {
+      const tr = document.createElement("tr");
+      const year = document.createElement("th");
+      year.scope = "row";
+      const filing = document.createElement("a");
+      filing.href = "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=" + row.filingId;
+      filing.target = "_blank";
+      filing.rel = "noopener";
+      filing.textContent = row.year;
+      filing.setAttribute("aria-label", row.year + "년 사업보고서 새 창에서 열기");
+      year.append(filing);
+      tr.append(year);
+      for (const value of [row.revenue / 1e12, row.operatingProfit / 1e12,
+        100 * row.operatingProfit / row.revenue, 100 * row.grossProfit / row.revenue]) {
+        tr.insertCell().textContent = decimals.format(value);
+      }
+      return tr;
+    });
+    tbody.replaceChildren(...rows);
+    const latest = data.rows.map((row) => row.filingDate).sort().at(-1);
+    const filed = latest.replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3");
+    status.textContent = "최근 공시 " + filed + " · 수신 " + clock.format(new Date()) + " KST";
+  }
+
+  async function load(manual = false) {
+    refresh.disabled = true;
+    delete status.dataset.error;
+    status.textContent = "데이터를 불러오는 중…";
+    try {
+      const url = manual ? dataUrl + "?refresh=" + Date.now() : dataUrl;
+      const response = await fetch(url, {cache: "no-cache", signal: AbortSignal.timeout(12000)});
+      if (!response.ok) throw new Error("Unavailable");
+      render(await response.json());
+    } catch {
+      status.dataset.error = "";
+      status.textContent = tbody.rows.length
+        ? "갱신 실패 · 마지막 수신 데이터 표시 중"
+        : "실적 데이터를 불러오지 못했습니다. 갱신을 눌러 다시 시도해 주세요.";
+    } finally {
+      refresh.disabled = false;
+    }
+  }
+
+  refresh.addEventListener("click", () => load(true));
+  load();
+</script>
+</body>
+</html>
